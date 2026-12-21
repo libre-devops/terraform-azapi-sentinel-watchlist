@@ -1,0 +1,5 @@
+upn,display_name,department,manager
+alice@example.com,Alice Example,Finance,carol@example.com
+bob@example.com,Bob Example,Legal,carol@example.com
+carol@example.com,Carol Example,Executive,carol@example.com
+dave@example.com,Dave Example,Engineering,carol@example.com

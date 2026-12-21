@@ -1,0 +1,84 @@
+# Provider arguments and blocks this module deliberately does not expose.
+#
+# `just schema-coverage` (and CI) compares every resource in the module with the provider schema and
+# fails on any argument or block the module does not set, any deprecated or removed one it still
+# sets, and a missing timeouts block. A gap left on purpose is listed here with the reason, so the
+# decision is reviewed in the pull request. path is the resource type, then the argument or block,
+# with nested blocks separated by dots. An entry that no longer matches a gap fails the check too.
+#
+# Both resources are azapi_resource (the watchlists and their items), so each entry covers both.
+# Most of what is excluded below is HTTP plumbing (extra headers and query parameters per verb,
+# write-only bodies) that the watchlist API does not use. The module's interface is that of
+# terraform-azurerm-sentinel-watchlist, so nothing here becomes an input.
+
+exclusions:
+  - path: azapi_resource.create_headers
+    reason: >-
+      Extra request headers. azurerm's watchlist and item PUTs send none.
+  - path: azapi_resource.create_query_parameters
+    reason: >-
+      Extra query parameters. azapi adds api-version from type; the PUT takes nothing else.
+  - path: azapi_resource.read_headers
+    reason: >-
+      Extra request headers. The GET takes none.
+  - path: azapi_resource.read_query_parameters
+    reason: >-
+      Extra query parameters. The GET takes none besides api-version.
+  - path: azapi_resource.update_headers
+    reason: >-
+      Extra request headers. Updates are PUTs of the same body, which take none.
+  - path: azapi_resource.update_query_parameters
+    reason: >-
+      Extra query parameters. Updates take none besides api-version.
+  - path: azapi_resource.delete_headers
+    reason: >-
+      Extra request headers. The DELETE takes none.
+  - path: azapi_resource.delete_query_parameters
+    reason: >-
+      Extra query parameters. The DELETE takes none besides api-version.
+  - path: azapi_resource.identity
+    reason: >-
+      Watchlists and their items take no managed identity.
+  - path: azapi_resource.ignore_body_changes
+    reason: >-
+      Terraform owns every property the module sends, so a change made outside Terraform to a
+      watchlist or a row (in the portal, say) shows in the plan.
+  - path: azapi_resource.ignore_casing
+    reason: >-
+      Left at azapi's default, so casing drift in a returned value shows in the plan rather than
+      being hidden.
+  - path: azapi_resource.ignore_missing_property
+    reason: >-
+      Left at azapi's default (true): a value the service does not return on read keeps the
+      configured value rather than showing as drift.
+  - path: azapi_resource.ignore_other_items_in_list
+    reason: >-
+      The only list in either body is a watchlist's labels, which the module owns, so a label added
+      outside Terraform shows as drift and is removed by the next apply.
+  - path: azapi_resource.list_unique_id_property
+    reason: >-
+      Neither body has a list of objects to match items in.
+  - path: azapi_resource.location
+    reason: >-
+      Watchlists and their items live inside the workspace and have no location of their own.
+  - path: azapi_resource.locks
+    reason: >-
+      Each watchlist and each item is written by one resource. Sentinel takes a watchlist's items
+      written in parallel, as azurerm writes them.
+  - path: azapi_resource.replace_triggers_refs
+    reason: >-
+      The one replacement, on a new search key, is replace_triggers_external_values, which azapi
+      skips while the state holds no value, as it does straight after a move from azurerm, so a
+      move never replaces.
+  - path: azapi_resource.sensitive_body
+    reason: >-
+      Write-only body. Watchlist rows are reference data the analytics rules read, in state with
+      azurerm too, and a write-only copy would stop Terraform seeing a row change, in configuration
+      or in Azure.
+  - path: azapi_resource.sensitive_body_version
+    reason: >-
+      Only meaningful with sensitive_body, which the module does not use.
+  - path: azapi_resource.tags
+    reason: >-
+      Watchlists and their items take no tags; a watchlist's labels are its own property, set from
+      the labels input.
