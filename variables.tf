@@ -4,8 +4,9 @@ variable "retry" {
     writes and deletes. Off (null) by default: azapi already retries throttling, server errors, and
     a read that finds nothing straight after a create. A pattern that matches a not-found answer is
     refused, because azapi retries it on reads and deletes too and, when the timeout comes, fails
-    the request rather than treating the watchlist as gone. The other fields default to azapi's:
-    10 seconds, growing 1.5 times to at most 180, randomised by half.
+    the request rather than treating the watchlist as gone. The intervals default to azapi's: a
+    first wait of 10 seconds, growing to at most 180. azapi 2.14.0 takes multiplier and
+    randomization_factor but does not use them.
   EOT
   type = object({
     error_message_regex  = list(string)
