@@ -141,7 +141,10 @@ A pattern that matches a not-found answer is refused at plan. azapi would retry 
 reads and deletes as well, and when the timeout came it would fail the request rather than treat
 the watchlist as gone: a watchlist deleted outside Terraform would fail every plan, and a destroy
 of one already gone would fail. 5.0.0 retried Sentinel's `does not exist` by default and did both.
-Upgrading from 5.0.0 needs no change, unless you set such a pattern yourself: then remove it.
+Upgrading from 5.0.0 needs no change, unless you set such a pattern yourself: then remove it. azapi
+keeps a resource's retry in state and refreshes with that, so a watchlist 5.0.0 made keeps the old
+retry until the next apply writes the new one. If one goes missing before then, its refresh fails
+whatever the configuration says: `terraform state rm` it, then plan again.
 
 ## ARM calls
 
