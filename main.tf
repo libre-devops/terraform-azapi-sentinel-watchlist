@@ -1,9 +1,9 @@
 # Microsoft Sentinel watchlists keyed by alias, through azapi. The azapi sister of
-# terraform-azurerm-sentinel-watchlist, with the same inputs and outputs, for one gap in azurerm: it
-# gives up when Sentinel answers "does not exist" for a watchlist it has only just created, which
-# Sentinel can do for minutes, and longer when the workspace was recently deleted and recreated.
-# Here every request retries that answer (var.retry) until the operation's timeout, and azapi
-# retries the read straight after a create on its own.
+# terraform-azurerm-sentinel-watchlist, with the same inputs and outputs. It differs where azurerm
+# falls short: a change other than the search key updates the watchlist in place, where azurerm
+# replaces it and every row in it; azapi retries the read straight after a create, which azurerm
+# fails when Sentinel answers "does not exist" for a watchlist it has just created; and the
+# api-versions are inputs.
 #
 # One resource per row, as in the azurerm module: a row removed from the data is removed from the
 # watchlist. Uploading the rows in the watchlist's own request (rawContent) only ever appends on an

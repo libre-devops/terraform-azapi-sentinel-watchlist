@@ -16,7 +16,7 @@
 # Terraform Azure Sentinel Watchlist (azapi)
 
 CSV-driven Microsoft Sentinel watchlists through azapi: they import cleanly, deduplicate loudly,
-never churn, and wait out Sentinel's "does not exist" answer for a watchlist it has just created.
+never churn, and update in place.
 
 [![CI](https://github.com/libre-devops/terraform-azapi-sentinel-watchlist/actions/workflows/ci.yml/badge.svg)](https://github.com/libre-devops/terraform-azapi-sentinel-watchlist/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/libre-devops/terraform-azapi-sentinel-watchlist?sort=semver&label=release)](https://github.com/libre-devops/terraform-azapi-sentinel-watchlist/releases/latest)
@@ -30,14 +30,20 @@ never churn, and wait out Sentinel's "does not exist" answer for a watchlist it 
 The azapi sister of
 [terraform-azurerm-sentinel-watchlist](https://github.com/libre-devops/terraform-azurerm-sentinel-watchlist),
 with the same inputs, outputs and checks, so a caller switches by changing only the module source.
-It exists for one gap in azurerm:
+It differs where azurerm falls short:
 
-- **Sentinel's not-found answer.** Straight after creating a watchlist, Sentinel can answer
-  `Resource '<alias>' does not exist` for it, to a read or to a write of its items, for minutes, and
-  for much longer when the workspace was deleted and recreated shortly before. azurerm fails the
-  apply on the first such answer ("Root object was present, but now absent", or a 404 on an item).
-  Here every request retries it until the operation's timeout, and azapi retries the read straight
-  after a create on its own.
+- **Changes update in place.** azurerm replaces a watchlist, and so every row in it, on any change.
+  Here only a new search key replaces it; a new display name, description, labels or duration is
+  an update.
+- **The read after a create waits.** Straight after creating a watchlist, Sentinel can say it does
+  not exist. azurerm fails the apply on that ("Root object was present, but now absent"); azapi
+  retries the read until the create timeout.
+- **The api-versions are inputs**, 2025-09-01 by default, where azurerm 5.16.0 uses 2022-11-01.
+
+**A workspace rebuilt under the same name.** When a workspace is deleted and created again under
+its old name, Sentinel can go on resolving the name to the deleted workspace for well over an hour:
+it answers `does not exist` for watchlists at random, and tries to run analytics rule queries
+against the old workspace. No retry cures that. Rebuild under a new name, or wait.
 
 The rest is as in the azurerm module:
 
@@ -110,7 +116,7 @@ Added:
 
 | Name | Kind | Default | Purpose |
 |------|------|---------|---------|
-| `retry` | input | Sentinel's not-found answer | errors every request retries until its timeout; `null` turns it off |
+| `retry` | input | `null` | errors every request retries until its timeout; a pattern that matches a not-found answer is refused |
 | `watchlists[*].source` | input | unset | the file name the portal shows for the watchlist |
 | `watchlists[*].timeouts` | input | `{}` | create, read, update and delete, for the watchlist and its items; unset keys are azapi's defaults |
 | `watchlist_api_version`, `watchlist_item_api_version` | input | `2025-09-01` | the api-versions, bumpable without a module release |
@@ -127,16 +133,15 @@ Different:
 
 ## Retries
 
-The default `retry` matches `Resource '[^']+' does not exist`, the answer Sentinel gives for a
-watchlist it has just created. azapi retries it on every request after 10 seconds, growing 1.5
-times to at most 180, until the operation's timeout (30 minutes to create, 5 to read). It also
-retries throttling and server errors, and a read that finds nothing straight after a create, on its
-own.
+azapi retries throttling, server errors, and a read that finds nothing straight after a create, on
+its own. `retry` adds errors of your own, retried on every request the module makes until the
+operation's timeout (30 minutes to create, update or delete, 5 to read). It is off by default.
 
-One side effect: a watchlist or row deleted outside Terraform gives the same answer, so a plan
-waits out the read timeout before it shows the deletion, and a destroy waits out the delete timeout
-before it accepts that the row is gone. Set shorter `timeouts` on that watchlist, or `retry = null`,
-if that matters more than riding out Sentinel's delay.
+A pattern that matches a not-found answer is refused at plan. azapi would retry that answer on
+reads and deletes as well, and when the timeout came it would fail the request rather than treat
+the watchlist as gone: a watchlist deleted outside Terraform would fail every plan, and a destroy
+of one already gone would fail. 5.0.0 retried Sentinel's `does not exist` by default and did both.
+Upgrading from 5.0.0 needs no change, unless you set such a pattern yourself: then remove it.
 
 ## ARM calls
 
@@ -148,7 +153,7 @@ The module makes the calls azurerm 5.16.0 makes for `azurerm_sentinel_watchlist`
 | PUT the watchlist at 2022-11-01 with its display name, provider `Microsoft`, search key, and the description, labels and duration when set | `azapi_resource.watchlist` at `watchlist_api_version`, the same body (unset values left out) plus `source` when set |
 | PUT each item with its row as `itemsKeyValue` | `azapi_resource.item` at `watchlist_item_api_version`, the same body |
 | ForceNew on every watchlist argument | a replacement on a new search key; every other change is a PUT |
-| GET on read, DELETE on destroy | the same, with the retry above |
+| GET on read, DELETE on destroy | the same |
 
 ## Moving from terraform-azurerm-sentinel-watchlist
 
@@ -247,7 +252,7 @@ No modules.
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
-| <a name="input_retry"></a> [retry](#input\_retry) | Errors the module's requests retry until the operation's timeout. The default covers Sentinel<br/>answering "Resource '<alias>' does not exist" for a watchlist it has just created, which can<br/>last minutes, and longer when the workspace was recently deleted and recreated. azapi retries<br/>throttling, server errors and the read straight after a create on its own; null turns off only<br/>this retry. The other fields default to azapi's: 10 seconds, growing 1.5 times to at most 180,<br/>randomised by half. | <pre>object({<br/>    error_message_regex  = list(string)<br/>    interval_seconds     = optional(number)<br/>    max_interval_seconds = optional(number)<br/>    multiplier           = optional(number)<br/>    randomization_factor = optional(number)<br/>  })</pre> | <pre>{<br/>  "error_message_regex": [<br/>    "Resource '[^']+' does not exist"<br/>  ]<br/>}</pre> | no |
+| <a name="input_retry"></a> [retry](#input\_retry) | Errors to retry until the operation's timeout, on every request the module makes: reads,<br/>writes and deletes. Off (null) by default: azapi already retries throttling, server errors, and<br/>a read that finds nothing straight after a create. A pattern that matches a not-found answer is<br/>refused, because azapi retries it on reads and deletes too and, when the timeout comes, fails<br/>the request rather than treating the watchlist as gone. The other fields default to azapi's:<br/>10 seconds, growing 1.5 times to at most 180, randomised by half. | <pre>object({<br/>    error_message_regex  = list(string)<br/>    interval_seconds     = optional(number)<br/>    max_interval_seconds = optional(number)<br/>    multiplier           = optional(number)<br/>    randomization_factor = optional(number)<br/>  })</pre> | `null` | no |
 | <a name="input_schema_validation_enabled"></a> [schema\_validation\_enabled](#input\_schema\_validation\_enabled) | Validate each request against the schema embedded in the azapi provider at plan. On by default:<br/>that schema has the default api-versions. Turn it off only to use an api-version newer than the<br/>provider's schema. | `bool` | `true` | no |
 | <a name="input_watchlist_api_version"></a> [watchlist\_api\_version](#input\_watchlist\_api\_version) | api-version for Microsoft.SecurityInsights/watchlists. The default, 2025-09-01, is the newest stable version. | `string` | `"2025-09-01"` | no |
 | <a name="input_watchlist_item_api_version"></a> [watchlist\_item\_api\_version](#input\_watchlist\_item\_api\_version) | api-version for Microsoft.SecurityInsights/watchlists/watchlistItems. The default, 2025-09-01, is the newest stable version. | `string` | `"2025-09-01"` | no |

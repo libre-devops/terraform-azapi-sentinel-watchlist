@@ -1,11 +1,11 @@
 variable "retry" {
   description = <<-EOT
-    Errors the module's requests retry until the operation's timeout. The default covers Sentinel
-    answering "Resource '<alias>' does not exist" for a watchlist it has just created, which can
-    last minutes, and longer when the workspace was recently deleted and recreated. azapi retries
-    throttling, server errors and the read straight after a create on its own; null turns off only
-    this retry. The other fields default to azapi's: 10 seconds, growing 1.5 times to at most 180,
-    randomised by half.
+    Errors to retry until the operation's timeout, on every request the module makes: reads,
+    writes and deletes. Off (null) by default: azapi already retries throttling, server errors, and
+    a read that finds nothing straight after a create. A pattern that matches a not-found answer is
+    refused, because azapi retries it on reads and deletes too and, when the timeout comes, fails
+    the request rather than treating the watchlist as gone. The other fields default to azapi's:
+    10 seconds, growing 1.5 times to at most 180, randomised by half.
   EOT
   type = object({
     error_message_regex  = list(string)
@@ -14,13 +14,19 @@ variable "retry" {
     multiplier           = optional(number)
     randomization_factor = optional(number)
   })
-  default = {
-    error_message_regex = ["Resource '[^']+' does not exist"]
-  }
+  default = null
 
   validation {
     condition     = var.retry == null ? true : alltrue([for r in var.retry.error_message_regex : can(regexall(r, ""))])
     error_message = "Every retry.error_message_regex entry must be a valid regular expression."
+  }
+
+  # Sentinel's not-found answer as azapi sees it: the status line, the error code and the message.
+  validation {
+    condition = var.retry == null ? true : alltrue([
+      for r in try(var.retry.error_message_regex, []) : length(try(regexall(r, "RESPONSE 404: 404 Not Found\nERROR CODE: NotFound\n{\"error\":{\"code\":\"404\",\"message\":\"Resource 'wl' does not exist. Watchlist 'wl' does not exist!\"}}"), [])) == 0
+    ])
+    error_message = "A retry.error_message_regex entry matches a not-found answer. azapi would retry it on reads and deletes as well, then fail when the timeout comes rather than treat the watchlist as gone, so a watchlist deleted outside Terraform would fail every plan."
   }
 }
 

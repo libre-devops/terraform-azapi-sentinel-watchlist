@@ -180,9 +180,8 @@ run "unset_properties_are_left_out" {
   }
 }
 
-# The retry for Sentinel's not-found answer is on by default, on the watchlists and their items, and
-# matches the answer Sentinel gives.
-run "retries_not_found_by_default" {
+# No retry of the module's own by default: azapi already retries the read straight after a create.
+run "no_retry_by_default" {
   command = apply
 
   variables {
@@ -195,30 +194,28 @@ run "retries_not_found_by_default" {
   }
 
   assert {
-    condition     = azapi_resource.watchlist["wl-retry"].retry.error_message_regex == tolist(["Resource '[^']+' does not exist"])
-    error_message = "The watchlist should retry Sentinel's not-found answer by default."
+    condition     = azapi_resource.watchlist["wl-retry"].retry == null
+    error_message = "The watchlist should carry no retry of the module's own by default."
   }
 
   assert {
-    condition     = alltrue([for i in values(azapi_resource.item) : i.retry.error_message_regex == tolist(["Resource '[^']+' does not exist"])])
-    error_message = "The items should retry Sentinel's not-found answer by default."
-  }
-
-  assert {
-    condition     = length(regexall(var.retry.error_message_regex[0], "unexpected status 404 (404 Not Found) with error: 404: Resource 'wl-approved-deployers' does not exist")) == 1
-    error_message = "The default regex should match the answer Sentinel gives for a watchlist it has just created."
+    condition     = alltrue([for i in values(azapi_resource.item) : i.retry == null])
+    error_message = "The items should carry no retry of the module's own by default."
   }
 }
 
-# retry = null turns the module's retry off.
-run "retry_can_be_turned_off" {
+# A retry of the caller's own reaches the watchlist and every item.
+run "retry_passes_through" {
   command = apply
 
   variables {
-    retry = null
+    retry = {
+      error_message_regex = ["ConflictingOperation"]
+      interval_seconds    = 5
+    }
 
     watchlists = {
-      "wl-no-retry" = {
+      "wl-own-retry" = {
         item_search_key = "ip"
         items           = [{ ip = "203.0.113.1" }]
       }
@@ -226,13 +223,13 @@ run "retry_can_be_turned_off" {
   }
 
   assert {
-    condition     = azapi_resource.watchlist["wl-no-retry"].retry == null
-    error_message = "retry = null should leave the watchlist without the module's retry."
+    condition     = azapi_resource.watchlist["wl-own-retry"].retry.error_message_regex == tolist(["ConflictingOperation"])
+    error_message = "The caller's retry should reach the watchlist."
   }
 
   assert {
-    condition     = alltrue([for i in values(azapi_resource.item) : i.retry == null])
-    error_message = "retry = null should leave the items without the module's retry."
+    condition     = alltrue([for i in values(azapi_resource.item) : i.retry.error_message_regex == tolist(["ConflictingOperation"]) && i.retry.interval_seconds == 5])
+    error_message = "The caller's retry should reach every item."
   }
 }
 
@@ -464,6 +461,31 @@ run "rejects_bad_retry_regex" {
 
   variables {
     retry      = { error_message_regex = ["(unclosed"] }
+    watchlists = {}
+  }
+
+  expect_failures = [var.retry]
+}
+
+# 5.0.0's default retried Sentinel's not-found answer, which made a destroy of a watchlist already
+# gone fail at the delete timeout. Such a pattern is now refused at plan.
+run "rejects_not_found_retry" {
+  command = plan
+
+  variables {
+    retry      = { error_message_regex = ["Resource '[^']+' does not exist"] }
+    watchlists = {}
+  }
+
+  expect_failures = [var.retry]
+}
+
+# A broader pattern that would catch the 404 is refused as well.
+run "rejects_status_code_retry" {
+  command = plan
+
+  variables {
+    retry      = { error_message_regex = ["ConflictingOperation", "404"] }
     watchlists = {}
   }
 
